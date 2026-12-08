@@ -1,7 +1,7 @@
 {
-  "name": "@opentechnology/opentechapp-mcp",
+  "name": "@opentechnology/data-form-mcp",
   "version": "0.1.0",
-  "description": "Project-scoped read-only MCP adapter library for OpenTechApp",
+  "description": "Data Form project-scoped read-only MCP adapter library",
   "type": "module",
   "license": "Apache-2.0",
   "private": true,
@@ -35,5 +35,10 @@
     "@types/node": "25.5.0",
     "tsx": "4.23.15",
     "typescript": "5.6.2"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OpenTechnology14/Data-Form.git"
+  },
+  "homepage": "https://github.com/OpenTechnology14/Data-Form"
 }

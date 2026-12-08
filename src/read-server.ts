@@ -21,7 +21,7 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
  * is deliberately unavailable through this adapter.
  */
 export function createProjectReadMcpServer(resolveScope: ResolveReadScope, backend: ProjectReadBackend): McpServer {
-  const server = new McpServer({ name: 'opentechapp-project-reads', version: '0.1.0' });
+  const server = new McpServer({ name: 'data-form-project-reads', version: '0.1.0' });
   let binding: { userId: string; orgId: string; projectId: string } | undefined;
 
   async function call(name: string, args: Record<string, unknown>) {

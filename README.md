@@ -1,6 +1,6 @@
-# OpenTechApp MCP
+# Data Form
 
-Experimental, read-only TypeScript MCP adapter library. Apache-2.0.
+Data Form is an experimental, read-only TypeScript MCP adapter library for OpenTechApp. Apache-2.0.
 
 This repository contains a usable MCP server factory and strict tool schemas.
 It is **not** a complete OpenTechApp feature interface, hosted service, or a
