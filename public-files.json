@@ -1,0 +1,22 @@
+[
+  ".github/workflows/verify.yml",
+  ".gitignore",
+  "AGENTS.md",
+  "CONTRIBUTING.md",
+  "LICENSE",
+  "NOTICE",
+  "README.md",
+  "SECURITY.md",
+  "THIRD_PARTY_LICENSES.json",
+  "THIRD_PARTY_NOTICES.md",
+  "docs/COVERAGE.md",
+  "package-lock.json",
+  "package.json",
+  "public-files.json",
+  "scripts/check_public.py",
+  "src/index.ts",
+  "src/read-server.ts",
+  "src/types.ts",
+  "test/read-server.test.ts",
+  "tsconfig.json"
+]
