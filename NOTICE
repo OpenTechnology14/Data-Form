@@ -1,0 +1,5 @@
+OpenTechApp MCP
+Copyright 2026 OpenTechnology contributors
+
+The project-scoped read adapter was extracted and modified to accept a trusted
+backend interface. Private app code, data and Git history are not distributed.
