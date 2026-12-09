@@ -1,0 +1,36 @@
+{
+  "services": {
+    "data-form": {
+      "image": "${DATA_FORM_IMAGE:?Supply an approved repository@sha256 digest}",
+      "user": "1000:1000",
+      "read_only": true,
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "ports": [
+        "8443:8443"
+      ],
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "./state",
+          "target": "/var/lib/data-form"
+        },
+        {
+          "type": "bind",
+          "source": "./tls",
+          "target": "/run/secrets",
+          "read_only": true
+        }
+      ],
+      "tmpfs": [
+        "/tmp:rw,nosuid,nodev,size=64m"
+      ],
+      "restart": "unless-stopped",
+      "stop_grace_period": "30s"
+    }
+  }
+}

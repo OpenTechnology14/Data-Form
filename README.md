@@ -1,64 +1,49 @@
 # Data Form
 
-Data Form is an experimental, read-only TypeScript MCP adapter library for OpenTechApp. Apache-2.0.
+Data Form is an experimental open-source form/dashboard service and MCP runtime.
+Apache-2.0. It uses the shared Agent Reporting network/security module contract.
+The original OpenTechApp remains a separate reference application; full feature
+parity is not claimed. Existing product alignment stays unchanged.
 
-This repository contains a usable MCP server factory and strict tool schemas.
-It is **not** a complete OpenTechApp feature interface, hosted service, or a
-ready-to-install ChatGPT connector. There is no CLI, listener, OAuth service or
-production backend in this release. The private app remains separate.
-
-## Current tools
-
-| Tool | Purpose |
-| --- | --- |
-| `query_items` | Read filtered items in one authorized project; limit 1–100 |
-| `get_project_summary` | Read summary for the bound project |
-| `summarize_activity` | Read created/resolved activity for a valid date range |
-
-Navigation, mutations, comments/files, dashboards, automation execution,
-connections, administration and other app features are not implemented here.
-The public adapter does not imply that its backend is deployed.
-
-## Develop
-
-Use Node.js 22 or later, npm, and Python 3 for public-content checks.
+## Start a private local workspace
 
 ```sh
 npm ci
 npm run verify
-npm audit --omit=dev
+node scripts/quickstart.mjs ./data-form-state
 ```
 
-Tests use the actual MCP SDK with in-memory transports and synthetic data.
-They do not establish production authentication, live app coverage or human reviews.
+The operator gets a one-use local dashboard link. State stays private; accounts,
+permissions and security remain enforced behind the OS-managed local identity.
+No public listener, hosted account or real service is provisioned by this command.
 
-## Integrate in a trusted server
+See [runtime setup](docs/RUNTIME.md) for explicit initialization, MCP client
+configuration, multi-user access, GitHub collaboration, HTTPS/public forms,
+container packaging, backups and auth-proposal intake.
 
-```ts
-import { createProjectReadMcpServer } from './dist/index.js';
+## Implemented interfaces
 
-const server = createProjectReadMcpServer(
-  async () => auth.resolveCurrentProjectSession(),
-  {
-    canReadProject: scope => access.checkCurrentProjectRead(scope),
-    executeRead: (name, args, scope) => readers.executeScoped(name, args, scope),
-  },
-);
-// Connect a transport only AFTER implementing and reviewing server-owned auth.
-```
+| Capability | Entry point |
+| --- | --- |
+| Bound item queries, project summary, activity | Original three read tools |
+| Connection/security status, form discovery | `connection_status`, `list_forms`, workspace/security resources |
+| Form/schema/publication and record changes | `preview_change` → exact confirmed `apply_change` |
+| Public form portal and validated submissions | `/f/<id>` and bounded public API, only when enabled and published |
+| Local or per-user GitHub workspace data | Atomic document CAS; [GitHub setup](docs/GITHUB.md) |
+| Account credentials, sessions and revocation | Operator CLI; secure browser cookie/CSRF; HTTP bearer credentials |
+| Full-code auth proposal drafts | Admin `draft_auth_proposal` → private inert outbox → Agent Reporting intake |
+| Backup Linux/Docker host updates | Separate stdio host agent; [scope and gates](docs/HOST_UPDATES.md) |
 
-`auth`, `access` and `readers` above are interfaces your host must implement;
-this is an integration sketch, not a supplied backend. Resolve identity from a
-trusted authenticated session, never model arguments. Recheck current role,
-organization and project access on every call. The data reader must independently
-scope every query. An owning viewer must not inherit administrator access.
-No credentials, privileged database clients or raw store APIs belong in clients.
+MCP runs over actual stdio or authenticated stateless Streamable HTTP. Remote
+OAuth/automatic ChatGPT registration, full OpenTechApp parity, public hosting
+provisioning and automatic failover are not implemented. The public service
+cannot be configured with the privileged host updater. No unrestricted shell,
+installer or Docker daemon socket is exposed as a model tool.
 
-Each server instance binds to its first accepted user/organization/project.
-Use a new instance for another session; missing/revoked access fails closed.
-Platform-wide widening is disabled. Backend failures return a redacted error.
-MCP read-only annotations describe intent; the host is responsible for ensuring
-that injected readers actually remain read-only and enforce authorization.
+The Dockerfile and Compose example are an optional deployment package. They do
+not deploy a host or remove data/auth/backup/TLS requirements. The code and
+synthetic package checks do not certify actual external services, production
+security, native host updates or user/marketing reviews.
 
-See [security](SECURITY.md), [coverage](docs/COVERAGE.md) and
-[contributing](CONTRIBUTING.md).
+[Coverage](docs/COVERAGE.md) · [Implementation contract](docs/IMPLEMENTATION.md) ·
+[Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)

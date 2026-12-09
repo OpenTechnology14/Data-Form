@@ -1,7 +1,10 @@
-node_modules/
+node_modules
 dist/
 *.tgz
 .env
 .env.*
 !.env.example
 coverage/
+data-form-state/
+*.credential
+*.url

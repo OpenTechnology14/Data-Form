@@ -1,7 +1,7 @@
 {
   "name": "@opentechnology/data-form-mcp",
-  "version": "0.1.0",
-  "description": "Data Form project-scoped read-only MCP adapter library",
+  "version": "0.2.0",
+  "description": "Data Form local and hosted forms, GitHub workspaces, authenticated MCP and controlled host updates",
   "type": "module",
   "license": "Apache-2.0",
   "private": true,
@@ -12,6 +12,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./hosting": {
+      "types": "./dist/hosting/index.d.ts",
+      "import": "./dist/hosting/index.js"
     }
   },
   "files": [
@@ -19,13 +23,18 @@
     "LICENSE",
     "NOTICE",
     "THIRD_PARTY_NOTICES.md",
-    "README.md"
+    "README.md",
+    "security",
+    "docs",
+    "examples"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "node --import tsx --test test/*.test.ts",
     "check:public": "python3 scripts/check_public.py",
-    "verify": "npm run build && npm test && npm run check:public"
+    "verify": "npm run build && npm run test:types && npm test && npm run check:public",
+    "test:types": "tsc -p tsconfig.test.json",
+    "start:local": "npm run build && node scripts/quickstart.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
@@ -40,5 +49,8 @@
     "type": "git",
     "url": "git+https://github.com/OpenTechnology14/Data-Form.git"
   },
-  "homepage": "https://github.com/OpenTechnology14/Data-Form"
+  "homepage": "https://github.com/OpenTechnology14/Data-Form",
+  "bin": {
+    "data-form": "dist/cli.js"
+  }
 }
