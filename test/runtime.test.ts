@@ -249,3 +249,19 @@ test('policy-create makes a valid private central reference and never overwrites
     await assert.rejects(()=>execute(process.execPath,args));
   }finally{await fx.close();}
 });
+
+test('concurrent local launch redemption issues at most one session', async () => {
+  const code = randomBytes(32).toString('base64url'); let identities = 0;
+  const fakeService = { policy: { read: async () => ({ publicOrigin: 'http://127.0.0.1:8787' }) },
+    identity: async () => { identities++; await new Promise(resolve => setTimeout(resolve, 25)); return {}; } };
+  const handler = createDataFormHandler(fakeService as unknown as DataFormService,
+    { localLaunch: { codeHash: sha256(code), credential: 'fixture', expiresAt: Date.now() + 60000 } });
+  function response() { return { headersSent: false, status: 0,
+    setHeader() {}, writeHead(status: number) { this.status = status; this.headersSent = true; }, end() {} }; }
+  const request = { method: 'GET', url: '/local?code=' + code, headers: { host: '127.0.0.1:8787' }, socket: { remoteAddress: '127.0.0.1' } };
+  const first = response(), second = response();
+  await Promise.all([handler(request as unknown as import('node:http').IncomingMessage, first as unknown as import('node:http').ServerResponse),
+    handler(request as unknown as import('node:http').IncomingMessage, second as unknown as import('node:http').ServerResponse)]);
+  assert.deepEqual([first.status, second.status].sort(), [303, 403]);
+  assert.equal(identities, 1);
+});

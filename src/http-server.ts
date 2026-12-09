@@ -8,7 +8,7 @@ import { DataFormService, AccessDenied } from './service.js';
 import { AuthenticationRequired } from './security/accounts.js';
 import { StoreConflict } from './storage/contracts.js';
 import { createDataFormMcpServer, type HostCommands } from './mcp-server.js';
-import { equalSecret } from './security/policy.js';
+import { equalSecret, sha256 } from './security/policy.js';
 import type { ReportingOutbox } from './reporting-outbox.js';
 import { dashboardHtml, formHtml, page, css, browserJs, escapeHtml } from './web.js';
 interface Session { credential: string; csrf: string; expiresAt: number }
@@ -81,10 +81,12 @@ export function createDataFormHandler(service: DataFormService, options: { outbo
         if (!launch || launchConsumed || launch.expiresAt < Date.now() || code.length !== 43
           || !['127.0.0.1', 'localhost', '[::1]'].includes(new URL(origin).hostname)
           || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip)
-          || !equalSecret(launch.codeHash, (await import('./security/policy.js')).sha256(code))) throw new HttpError(403, 'Local launch unavailable.');
+          || !equalSecret(launch.codeHash, sha256(code))) throw new HttpError(403, 'Local launch unavailable.');
+        // Reserve synchronously before authentication yields; failed redemption stays consumed.
+        launchConsumed = true;
         await service.identity(launch.credential);
         if (sessions.size >= 1000) throw new HttpError(503, 'Session capacity reached.');
-        const key = randomBytes(32).toString('base64url'), csrf = randomBytes(32).toString('base64url'); launchConsumed = true;
+        const key = randomBytes(32).toString('base64url'), csrf = randomBytes(32).toString('base64url');
         sessions.set(key, { credential: launch.credential, csrf, expiresAt: Date.now() + 8 * 60 * 60_000 });
         res.setHeader('Set-Cookie', `df_session=${key}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800${origin.startsWith('https:') ? '; Secure' : ''}`);
         res.writeHead(303, { Location: '/' }); res.end(); return;
