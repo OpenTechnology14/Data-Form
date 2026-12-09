@@ -21,5 +21,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+      - run: docker compose --env-file /dev/null --file compose.yaml config --quiet
+        env:
+          DATA_FORM_IMAGE: registry.example/data-form@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       - run: docker build --tag data-form:fixture .
       - run: docker run --rm --read-only --network none --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,size=128m --entrypoint node data-form:fixture /app/scripts/container-smoke.mjs
