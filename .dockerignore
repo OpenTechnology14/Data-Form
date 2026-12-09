@@ -1,0 +1,14 @@
+*
+!Dockerfile
+!package.json
+!package-lock.json
+!tsconfig.json
+!tsconfig.test.json
+!src/
+!src/**
+!security/
+!security/**
+!scripts/
+!scripts/container-smoke.mjs
+!LICENSE
+!NOTICE

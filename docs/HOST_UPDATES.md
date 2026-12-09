@@ -84,3 +84,42 @@ invoke Docker, deploy an app, restore real data, contact real hosts, run audienc
 reviews or record media. Actual Docker/Linux permission/backup/native acceptance
 and zero-downtime behavior remain unverified. No Docker executable is required for
 these package tests. Docker replacement can briefly interrupt service.
+
+## Runtime/operator configuration
+
+The `serve` command refuses host-agent configuration. Run the updater only through
+a separate local stdio configuration with `hostConfigFile`, `hostApprovalKeyFile`
+and `hostJournalDirectory`. Its accounts and pinned central policy can reference
+the same authorized workspace. Keep host-only config, key, journal and backups
+outside every app-mounted bind root; the bridge rejects overlap.
+
+The host config names the Docker binary, optional local Unix endpoint, private
+backup directory, and fixed `hosts`. Each host supplies the reviewed Compose hash,
+service/project names, approved image digests, explicit dedicated `allowedBindRoots`,
+target runtime config path, a read-only health account's credential file and explicit
+`rollbackPairs` (previous/target image). No pair means no compatible automatic
+rollback. Unknown/public backend schema migrations require separate review.
+
+The shipped bridge snapshots the target's atomic workspace document (local or
+GitHub revision) and separate account document into private host artifacts, validates
+them, and performs authenticated HTTP/TLS workspace plus public-form-read probes.
+It does not restore real data or prove public submission persistence during an
+update. External backends needing transactional multi-document backups require a
+separately reviewed backup implementation; do not claim this JSON snapshot covers
+arbitrary external databases. Target/config drift invalidates a plan.
+
+Generate a private approval key with `host-key-init --config <host-config>
+--token-file <new-private-key>`, then reference it in the host runtime config.
+After reviewing `plan_host_update`, use `host-approve --config <host-config>
+--plan-id <id> --operation-id <uuid> --proof-file <new-private-file>`. Default proof
+permits the update only. `--approval-action update-with-rollback` explicitly permits
+compatible rollback as well; `rollback` issues a separate recovery proof. The
+proof expires and is bound to the exact plan/actor/operation. No model tool mints it.
+
+Approved bind roots are explicit and narrow. Daemon sockets, host roots/OS paths,
+credentials directories, mount propagation, external/custom named volumes, file
+config/secret indirection, host namespaces and command/entrypoint overrides are
+denied. Use direct read-only certificate binds and dedicated persistent data, not
+a mount of the application executable or broad host directory. For updates, use a
+reviewed Compose file with fixed host paths and only `DATA_FORM_IMAGE` interpolation;
+other environment/config changes require a new reviewed hash and plan.

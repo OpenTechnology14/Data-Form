@@ -1,0 +1,15 @@
+{
+  "contractType": "network-security-policy",
+  "defaultMaxSubmissionsPerMinute": 10,
+  "moduleId": "AR-NETSEC-01",
+  "requiredControls": [
+    "authenticate-management",
+    "scope-workspace",
+    "verify-central-reference",
+    "confirm-writes",
+    "audit-writes",
+    "restrict-public-intake",
+    "authorize-host-updates"
+  ],
+  "revision": "1.0"
+}

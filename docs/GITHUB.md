@@ -89,3 +89,27 @@ do not establish live GitHub integration or hosted/public-form acceptance.
 
 References: [GitHub contents API](https://docs.github.com/en/rest/repos/contents),
 [GitHub App permissions](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app).
+
+## Runnable setup
+
+Initialize the local runtime first as described in [RUNTIME.md](RUNTIME.md). Then
+connect the existing workspace using the trusted operator CLI:
+
+```sh
+node dist/cli.js github-connect --config ./state/config.json \
+  --owner YOUR_ORG --repo YOUR_PRIVATE_WORKSPACE --branch main \
+  --path workspace/data.json --github-login YOUR_LOGIN --github-token-file /secure/github-user-token
+```
+
+The token file must be private and owner-controlled. The command checks the actual
+GitHub identity and repository access. An absent remote document requires explicit
+`--initialize-remote`; copying existing local records also requires
+`--copy-workspace`. It does not create a GitHub repository. Keep workspace data
+private; `--allow-public-data-repository` is an explicit trusted operator exception.
+Additional local accounts can be mapped with `account-create --github-login` and
+`--github-token-file`; credentials remain separate from the workspace JSON.
+Anonymous public intake into a GitHub workspace additionally needs an explicitly
+configured dedicated `--public-writer-login` and `--public-writer-token-file` pair.
+That writer must be authorized for the repository; it never grants anonymous read
+access to private records. GitHub collaborator authorization is checked on every
+operation alongside Data Form roles. Interactive GitHub OAuth is not implemented.
