@@ -265,3 +265,19 @@ test('concurrent local launch redemption issues at most one session', async () =
   assert.deepEqual([first.status, second.status].sort(), [303, 403]);
   assert.equal(identities, 1);
 });
+
+test('initialization preserves its existing pinned policy through a trusted parent-path alias', async () => {
+  const fx = await fixture();
+  try {
+    const base = join(fx.root, 'real-base'); const directory = join(base, 'state');
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    const alias = join(fx.root, 'parent-alias'); await symlink(base, alias, 'dir');
+    const bytes = await readFile(fx.policyFile, 'utf8');
+    await writeFile(join(directory, 'security-policy.json'), bytes, { mode: 0o600 });
+    const aliased = join(alias, 'state');
+    const result = JSON.parse((await execute(process.execPath, ['dist/cli.js', 'init', '--directory', aliased,
+      '--policy', join(aliased, 'security-policy.json'), '--policy-sha256', sha256(bytes)])).stdout);
+    assert.equal(result.initialized, true);
+    assert.equal(await readFile(join(directory, 'security-policy.json'), 'utf8'), bytes);
+  } finally { await fx.close(); }
+});

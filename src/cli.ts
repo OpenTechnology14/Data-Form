@@ -3,7 +3,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createHostRuntime, signHostApproval } from './host-runtime.js';
 import { parseArgs } from 'node:util';
-import { writeFile, readFile, lstat } from 'node:fs/promises';
+import { writeFile, readFile, lstat, realpath } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { createServer } from 'node:http';
 import { createServer as createTlsServer } from 'node:https';
@@ -56,7 +56,7 @@ async function main() {
     await store.compareAndSwap(null, emptyWorkspace(policy.workspaceId, flags.name ?? 'Data Form workspace'));
     const origin = new URL(policy.publicOrigin);
     const exportedPolicy = join(directory, 'security-policy.json');
-    if (policyFile !== exportedPolicy) await writeFile(exportedPolicy, await readFile(policyFile), { mode: 0o600, flag: 'wx' });
+    if (await realpath(policyFile) !== exportedPolicy) await writeFile(exportedPolicy, await readFile(policyFile), { mode: 0o600, flag: 'wx' });
     const config = runtimeConfig.parse({ schemaVersion: 1, accountsDirectory: 'accounts', securityPolicyFile: 'security-policy.json',
       securityPolicySha256: flags['policy-sha256'], storage: { kind: 'local', directory: 'workspace' },
       reportingOutbox: 'reporting-outbox', defaultCredentialFile: 'owner.credential',

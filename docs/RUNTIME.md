@@ -140,11 +140,16 @@ access to the private data and keys. The container is non-root/read-only with
 capabilities dropped; only state and temporary storage are writable. No Docker
 socket is mounted into the public app. Host paths, data and certs remain outside
 the image. Native Node deployment is also supported. Do not commit operator `.env`
-files, real config, credentials or volumes. The provided Compose file is a starting
+files, real config, credentials or volumes. The provided Compose file uses strict JSON, a supported Compose/YAML subset.
+Agent-managed updates accept this restricted syntax so indirect files and YAML
+key/alias tricks cannot bypass the reviewed hash. Initialize `./state`, supply
+`./tls`, and render/review fixed host paths before authorizing bind roots. It is a starting
 point, not automatic provisioning or zero-downtime/failover acceptance.
 
 For controlled host updates, use a **separate local stdio host-agent configuration**
-with the same central module reference. The public `serve` command rejects host
+with the same central module reference. The host-side target runtime config must
+resolve the same workspace/accounts/policy using host-accessible paths; container
+paths may require a separate operator-reviewed host view. The public `serve` command rejects host
 executor configuration. See [host updates](HOST_UPDATES.md).
 
 ## Agent Reporting auth proposals
