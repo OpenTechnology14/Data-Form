@@ -189,3 +189,91 @@ test('Docker driver uses exact exec args, pinned image and isolated environment 
     await assert.rejects(driver.apply('host1', after, AbortSignal.timeout(1000)), /drift/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test('Docker isolation baseline blocks dangerous namespaces, hooks, overrides and daemon/root mounts', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'compose-isolation-')));
+  const compose = join(root, 'compose.yml');
+  await writeFile(compose, 'services:\n  app:\n    image: ${DATA_FORM_IMAGE}\n', { mode: 0o600 });
+  let service: Record<string, unknown> = {};
+  let volumes: Record<string, unknown> = {};
+  let mutations = 0;
+  const runner: CommandRunner = async (_file, args, options) => {
+    if (args.includes('config')) return JSON.stringify({ services: { app: { image: options.env.DATA_FORM_IMAGE, ...service } }, volumes });
+    if (args.includes('pull') || args.includes('up') || args.includes('stop')) mutations++;
+    return '';
+  };
+  const driver = new DockerComposeDriver({ dockerBinary: '/usr/bin/docker', hosts: [{
+    hostId: 'host1', composeFile: compose,
+    composeSha256: createHash('sha256').update(await readFile(compose)).digest('hex'),
+    projectName: 'owned', service: 'app', allowedImages: [before, after], allowedBindRoots: [root],
+  }], backups: { async create() { return 'backup1'; }, async verify() { return true; }, async rollbackCompatible() { return true; } }, applicationHealth: async () => true, runner });
+  const cases: Array<Record<string, unknown>> = [
+    { privileged: true }, { cap_add: ['SYS_ADMIN'] }, { devices: ['/dev/kvm'] },
+    { pid: 'host' }, { pid: 'container:other' }, { ipc: 'host' }, { ipc: 'service:other' },
+    { uts: 'host' }, { userns_mode: 'host' }, { cgroup: 'host' }, { cgroup_parent: '/host' },
+    { network_mode: 'host' }, { network_mode: 'service:other' }, { runtime: 'nvidia' },
+    { gpus: 'all' }, { device_cgroup_rules: ['c 1:3 mrw'] }, { volumes_from: ['other'] },
+    { secrets: ['host-private-key'] }, { configs: ['host-code-override'] }, { credential_spec: { file: '/root/credentials' } },
+    { provider: { type: 'arbitrary-plugin' } }, { models: ['unapproved-model'] },
+    { use_api_socket: true }, { command: ['/bin/sh'] }, { entrypoint: ['/bin/sh'] },
+    { post_start: [{ command: 'arbitrary', privileged: true }] }, { pre_stop: [{ command: 'arbitrary' }] },
+    { security_opt: ['seccomp=unconfined'] }, { security_opt: ['apparmor=unconfined'] },
+    { security_opt: ['label=disable'] },
+    ...['/', '/etc', '/proc', '/sys', '/dev', '/run', '/var', '/var/lib', '/var/run', '/var/lib/docker', '/var/lib/containerd', '/root', '/home', '/private/etc', '/private/var/run'].map(source => ({ volumes: [{ type: 'bind', source, target: '/data' }] })),
+    { volumes: [{ type: 'bind', source: '/var/run/docker.sock', target: '/daemon' }] },
+    { volumes: [{ type: 'bind', source: root, target: '/var/run/docker.sock' }] },
+    { volumes: [{ type: 'bind', source: root, target: '/proc' }] },
+    { volumes: [{ type: 'bind', source: root, target: '/app' }] },
+    { volumes: [{ type: 'bind', source: root, target: '/usr/bin' }] },
+    { volumes: [{ type: 'bind', source: root, target: '/run/secrets/key' }] },
+    { volumes: [{ type: 'bind', source: root, target: '/data', bind: { propagation: 'rshared' } }] },
+    { volumes: [{ type: 'bind', source: root, target: '/data/../proc' }] },
+  ];
+  try {
+    for (const blocked of cases) {
+      service = blocked;
+      await assert.rejects(driver.apply('host1', after, AbortSignal.timeout(1000)), /Unapproved/);
+    }
+    assert.equal(mutations, 0);
+    service = { volumes: [{ type: 'volume', source: 'data', target: '/data' }] };
+    for (const entry of [{ external: true }, { driver_opts: { type: 'none', o: 'bind', device: '/' } }, { driver: 'custom' }, { name: 'foreign_data' }]) {
+      volumes = { data: entry };
+      await assert.rejects(driver.apply('host1', after, AbortSignal.timeout(1000)), /Unapproved/);
+    }
+    assert.equal(mutations, 0);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('Docker isolation permits approved data/certificate files, managed volumes and privilege drops', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'compose-safe-mount-')));
+  const compose = join(root, 'compose.yml'); const cert = join(root, 'certificate.pem');
+  await writeFile(compose, 'services:\n  app:\n    image: ${DATA_FORM_IMAGE}\n', { mode: 0o600 });
+  await writeFile(cert, 'synthetic certificate fixture', { mode: 0o600 });
+  let mounts: unknown[] = [
+    { type: 'bind', source: root, target: '/data', bind: { propagation: 'rprivate' } },
+    { type: 'bind', source: cert, target: '/run/secrets/tls.pem', read_only: true },
+    { type: 'volume', source: 'data', target: '/var/lib/data-form' },
+    { type: 'tmpfs', target: '/tmp' },
+  ];
+  let commands = 0;
+  const runner: CommandRunner = async (_file, args, options) => {
+    if (args.includes('config')) return JSON.stringify({ services: { app: { image: options.env.DATA_FORM_IMAGE, cap_drop: ['ALL'], security_opt: ['no-new-privileges:true'], volumes: mounts } }, volumes: { data: { name: 'owned_data', driver: 'local' } } });
+    commands++; return '';
+  };
+  const configuration = { hostId: 'host1', composeFile: compose, composeSha256: createHash('sha256').update(await readFile(compose)).digest('hex'), projectName: 'owned', service: 'app', allowedImages: [before, after] };
+  const common = { dockerBinary: '/usr/bin/docker', backups: { async create() { return 'backup1'; }, async verify() { return true; }, async rollbackCompatible() { return true; } }, applicationHealth: async () => true, runner };
+  try {
+    const denied = new DockerComposeDriver({ ...common, hosts: [configuration] });
+    await assert.rejects(denied.apply('host1', after, AbortSignal.timeout(1000)), /Unapproved/);
+    assert.equal(commands, 0);
+    const allowed = new DockerComposeDriver({ ...common, hosts: [{ ...configuration, allowedBindRoots: [root] }] });
+    await allowed.apply('host1', after, AbortSignal.timeout(1000)); assert.equal(commands, 2);
+    const link = join(root, 'linked-cert'); await symlink(cert, link);
+    mounts = [{ type: 'bind', source: link, target: '/data' }];
+    await assert.rejects(allowed.apply('host1', after, AbortSignal.timeout(1000)), /Unapproved/);
+    assert.equal(commands, 2);
+    for (const forbidden of ['/', '/etc', '/var/run', '/var/lib/docker']) {
+      assert.throws(() => new DockerComposeDriver({ ...common, hosts: [{ ...configuration, allowedBindRoots: [forbidden] }] }), /Invalid/);
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

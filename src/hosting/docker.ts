@@ -2,7 +2,7 @@
 import { execFile } from 'node:child_process';
 import { readFile, realpath, lstat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { isAbsolute, resolve, dirname } from 'node:path';
+import { isAbsolute, resolve, dirname, posix } from 'node:path';
 import { isPinnedImage } from './controller.js';
 import { safeId } from './journal.js';
 import type { HostDriver, HostStatus } from './types.js';
@@ -22,6 +22,8 @@ export interface ComposeHost {
   projectName: string;
   service: string;
   allowedImages: readonly string[];
+  /** Dedicated managed data/certificate roots. Host binds are denied by default. */
+  allowedBindRoots?: readonly string[];
 }
 export type CommandRunner = (file: string, args: readonly string[], options: { cwd: string; env: NodeJS.ProcessEnv; signal: AbortSignal }) => Promise<string>;
 export interface DockerComposeOptions {
@@ -44,8 +46,9 @@ export class DockerComposeDriver implements HostDriver {
     if (!isAbsolute(options.dockerBinary) || !/^unix:\/\/\/[a-zA-Z0-9/_-]+\.sock$/.test(this.endpoint)) throw new Error('Invalid Docker host configuration');
     for (const host of options.hosts) {
       if (!safeId(host.hostId) || !safeId(host.projectName) || !safeId(host.service) || !isAbsolute(host.composeFile)
+        || (host.allowedBindRoots ?? []).some(path => !isAbsolute(path) || resolve(path) !== path || forbiddenHostPath(path))
         || !/^[a-f0-9]{64}$/.test(host.composeSha256) || !host.allowedImages.length || host.allowedImages.some(image => !isPinnedImage(image)) || this.targets.has(host.hostId)) throw new Error('Invalid Compose target');
-      this.targets.set(host.hostId, { ...host, allowedImages: [...host.allowedImages] });
+      this.targets.set(host.hostId, { ...host, allowedImages: [...host.allowedImages], allowedBindRoots: [...(host.allowedBindRoots ?? [])] });
     }
     this.runner = options.runner ?? command;
   }
@@ -83,9 +86,53 @@ export class DockerComposeDriver implements HostDriver {
     const value: unknown = JSON.parse(await this.run(target, [...this.compose(target), 'config', '--format', 'json'], signal, image));
     if (!object(value) || !object(value.services)) return false;
     const service = value.services[target.service];
-    // Keep selected service self-contained: external config/extends/build are not accepted.
-    return object(service) && service.image === image && !service.build && !service.privileged
-      && !service.cap_add && !service.env_file && !service.extends && !service.devices;
+    // Even reviewed configuration cannot opt out of the fixed host isolation baseline.
+    if (!object(service) || service.image !== image || service.build || service.privileged
+      || !empty(service.cap_add) || service.env_file || service.extends || !empty(service.devices)
+      || !empty(service.secrets) || !empty(service.configs) || service.credential_spec || service.provider || !empty(service.models)
+      || !empty(service.device_cgroup_rules) || !empty(service.gpus) || !empty(service.volumes_from)
+      || service.use_api_socket || service.runtime || service.cgroup_parent
+      || service.userns_mode || service.pid || !privateNamespace(service.ipc)
+      || !privateNamespace(service.uts) || !privateNamespace(service.cgroup)
+      || (service.network_mode !== undefined && service.network_mode !== 'none')
+      || service.command !== undefined && service.command !== null
+      || service.entrypoint !== undefined && service.entrypoint !== null
+      || !empty(service.post_start) || !empty(service.pre_stop)
+      || !safeSecurityOptions(service.security_opt)) return false;
+    if (service.cap_drop !== undefined && (!Array.isArray(service.cap_drop)
+      || service.cap_drop.some(capability => typeof capability !== 'string' || !/^[A-Z_]+$/.test(capability)))) return false;
+    return this.safeMounts(target, service.volumes, value.volumes);
+  }
+  private async safeMounts(target: ComposeHost, mounts: unknown, named: unknown): Promise<boolean> {
+    if (mounts === undefined) return true;
+    if (!Array.isArray(mounts)) return false;
+    for (const mount of mounts) {
+      if (!object(mount) || typeof mount.target !== 'string' || !posix.isAbsolute(mount.target)
+        || posix.normalize(mount.target) !== mount.target || forbiddenContainerPath(mount.target)) return false;
+      if (secretTarget(mount.target) && mount.read_only !== true) return false;
+      if (mount.type === 'tmpfs') { if (mount.source !== undefined) return false; continue; }
+      if (mount.type === 'volume') {
+        if (mount.source === undefined) continue; // Anonymous Docker-managed volume.
+        if (typeof mount.source !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(mount.source)
+          || !object(named) || !object(named[mount.source])) return false;
+        const volume = named[mount.source];
+        if (!object(volume)) return false;
+        if (volume.external || volume.driver_opts || volume.driver && volume.driver !== 'local'
+          || volume.name && (typeof volume.name !== 'string' || !volume.name.startsWith(target.projectName + '_'))) return false;
+        continue;
+      }
+      if (mount.type !== 'bind' || typeof mount.source !== 'string' || !isAbsolute(mount.source)
+        || forbiddenHostPath(mount.source) || !target.allowedBindRoots?.some(root => within(mount.source as string, root))) return false;
+      if (object(mount.bind) && mount.bind.propagation && mount.bind.propagation !== 'rprivate') return false;
+      if (certificatePath(mount.source) && mount.read_only !== true) return false;
+      try {
+        if (await realpath(mount.source) !== mount.source) return false;
+        for (const root of target.allowedBindRoots) if (within(mount.source, root) && await realpath(root) !== root) return false;
+        const stat = await lstat(mount.source);
+        if (!stat.isDirectory() && !stat.isFile()) return false; // Includes daemon sockets/devices.
+      } catch { return false; }
+    }
+    return true;
   }
   async status(hostId: string, signal: AbortSignal): Promise<HostStatus> {
     const target = this.target(hostId);
@@ -125,6 +172,26 @@ export class DockerComposeDriver implements HostDriver {
     // old database snapshot and discard submissions written after the backup.
     await this.apply(hostId, image, signal);
   }
+}
+function empty(value: unknown): boolean { return value === undefined || value === null || Array.isArray(value) && value.length === 0; }
+function privateNamespace(value: unknown): boolean { return value === undefined || value === null || value === 'private'; }
+function safeSecurityOptions(value: unknown): boolean {
+  return value === undefined || Array.isArray(value) && value.every(option => option === 'no-new-privileges:true' || option === 'no-new-privileges=true');
+}
+function within(path: string, root: string): boolean { return path === root || path.startsWith(root + '/'); }
+function certificatePath(path: string): boolean { return ['/etc/letsencrypt', '/etc/ssl/certs', '/private/etc/letsencrypt', '/private/etc/ssl/certs'].some(root => within(path, root)); }
+function secretTarget(path: string): boolean { return certificatePath(path) || within(path, '/run/secrets'); }
+function forbiddenHostPath(path: string): boolean {
+  if (resolve(path) !== path || path === '/' || /(?:^|\/)(?:docker|containerd|podman)\.sock(?:\/|$)/i.test(path)) return true;
+  if (['/home', '/Users', '/srv', '/tmp', '/opt', '/mnt', '/media'].includes(path)
+    || /(?:^|\/)(?:\.ssh|\.aws|\.docker|\.kube)(?:\/|$)/.test(path)) return true;
+  if ((within(path, '/etc') || within(path, '/private/etc')) && !certificatePath(path)) return true;
+  return ['/proc', '/sys', '/dev', '/run', '/var/run', '/private/var/run', '/var/lib/docker', '/var/lib/containerd', '/boot', '/usr', '/bin', '/sbin', '/lib', '/lib64', '/root'].some(root => within(path, root) || within(root, path));
+}
+function forbiddenContainerPath(path: string): boolean {
+  // Mounting application/code roots would bypass the approved image/entrypoint.
+  return !['/data', '/var/lib/data-form', '/run/secrets', '/etc/ssl/certs', '/etc/letsencrypt', '/tmp', '/var/tmp'].some(root => within(path, root))
+    || /(?:^|\/)(?:docker|containerd|podman)\.sock(?:\/|$)/i.test(path);
 }
 function object(value: unknown): value is Record<string, unknown> { return !!value && typeof value === 'object' && !Array.isArray(value); }
 function command(file: string, args: readonly string[], options: { cwd: string; env: NodeJS.ProcessEnv; signal: AbortSignal }): Promise<string> {
