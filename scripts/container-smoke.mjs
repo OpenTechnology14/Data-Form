@@ -4,20 +4,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 const run = promisify(execFile);
+const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 const root = await mkdtemp(join(tmpdir(), 'data-form-container-'));
 let server;
 let client;
 try {
   const policyFile = join(root, 'policy.json');
-  const receipt = JSON.parse((await run(process.execPath, ['/app/dist/cli.js', 'policy-create', '--policy-output', policyFile, '--public-origin', 'http://127.0.0.1:8787', '--public-forms'])).stdout);
+  const receipt = JSON.parse((await run(process.execPath, [cli, 'policy-create', '--policy-output', policyFile, '--public-origin', 'http://127.0.0.1:8787', '--public-forms'])).stdout);
   const state = join(root, 'state');
-  await run(process.execPath, ['/app/dist/cli.js', 'init', '--directory', state, '--policy', policyFile, '--policy-sha256', receipt.policySha256]);
-  server = spawn(process.execPath, ['/app/dist/cli.js', 'serve', '--config', join(state, 'config.json')], { stdio: ['ignore', 'ignore', 'ignore'] });
+  await run(process.execPath, [cli, 'init', '--directory', state, '--policy', policyFile, '--policy-sha256', receipt.policySha256]);
+  server = spawn(process.execPath, [cli, 'serve', '--config', join(state, 'config.json')], { stdio: ['ignore', 'ignore', 'ignore'] });
   let ready = false;
   for (let i = 0; i < 100; i++) {
     try { if ((await fetch('http://127.0.0.1:8787/healthz')).ok) { ready = true; break; } } catch {}
