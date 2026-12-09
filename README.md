@@ -60,5 +60,6 @@ Platform-wide widening is disabled. Backend failures return a redacted error.
 MCP read-only annotations describe intent; the host is responsible for ensuring
 that injected readers actually remain read-only and enforce authorization.
 
-See [security](SECURITY.md), [coverage](docs/COVERAGE.md) and
+See [security](SECURITY.md), [coverage](docs/COVERAGE.md),
+[deployment alignment and open questions](docs/ALIGNMENT.md), and
 [contributing](CONTRIBUTING.md).
