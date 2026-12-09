@@ -15,6 +15,16 @@ for a user's identity: it fails the `/user` check. The host still must validate 
 own current session, workspace membership, roles and permitted operation before
 calling the store; repository access does not implement row-level permissions.
 
+Workspace repositories must be **private by default**. Every repository
+authorization check requires GitHub to report `private: true`. The public Data Form
+source repository is separate from private workspace data. An operator intentionally
+using public workspace data can set `allowPublicRepository: true` in trusted host
+configuration; an MCP argument cannot select this exception. Unknown visibility
+fails closed even with that opt-in. A later visibility change is checked on the
+next operation. This is not an atomic guarantee against repository administrators
+changing visibility during a request or publishing Git history: repository privacy
+controls and responsible administration remain necessary.
+
 ```ts
 import { GitHubDocumentStore } from '../src/storage/github.js';
 

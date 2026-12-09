@@ -8,7 +8,7 @@ const sha = 'a'.repeat(40);
 const newer = 'b'.repeat(40);
 const secret = 'synthetic-credential-never-in-error';
 const user = () => Response.json({ login: 'fixture-owner' });
-const permissions = (write = true) => Response.json({ permissions: { pull: true, push: write } });
+const permissions = (write = true) => Response.json({ private: true, permissions: { pull: true, push: write } });
 const document = (data: unknown = { title: 'Synthetic workspace' }, revision = sha) => {
   const json = JSON.stringify(data);
   return Response.json({ type: 'file', sha: revision, size: Buffer.byteLength(json), encoding: 'base64', content: Buffer.from(json).toString('base64') });
@@ -188,4 +188,35 @@ test('explicit loopback test API is allowed only with injected fetch', async () 
   const { store, calls } = setup([user(), permissions(), document()], { apiBase: 'http://127.0.0.1:1234' });
   assert.ok(await store.read());
   assert.equal(calls[0]?.url, 'http://127.0.0.1:1234/user');
+});
+
+
+test('public workspace repositories are rejected for reads and writes by default', async () => {
+  for (const write of [false, true]) {
+    const { store, calls } = setup([user(), Response.json({ private: false, permissions: { pull: true, push: true } })]);
+    await assert.rejects(write ? store.compareAndSwap(sha, { title: 'Changed' }) : store.read(), GitHubStoreError);
+    assert.equal(calls.length, 2);
+    assert.ok(calls.every(call => call.init?.method !== 'PUT'));
+  }
+});
+
+test('a repository becoming public is rejected on the next authorization check', async () => {
+  const { store, calls } = setup([user(), permissions(), document(), user(), Response.json({ private: false, permissions: { pull: true, push: true } })]);
+  await store.read();
+  await assert.rejects(store.compareAndSwap(sha, { title: 'Changed' }), GitHubStoreError);
+  assert.equal(calls.length, 5);
+  assert.ok(calls.every(call => call.init?.method !== 'PUT'));
+});
+
+test('public repository use requires an explicit trusted-host opt-in', async () => {
+  const publicPermissions = () => Response.json({ private: false, permissions: { pull: true, push: true } });
+  const { store } = setup([user(), publicPermissions(), document(), user(), publicPermissions(), Response.json({ content: { sha: newer } })], { allowPublicRepository: true });
+  assert.ok(await store.read());
+  assert.equal(await store.compareAndSwap(sha, { title: 'Intentionally public data' }), newer);
+});
+
+test('unknown repository visibility fails closed even when public use is opted in', async () => {
+  const { store } = setup([user(), Response.json({ permissions: { pull: true, push: true } })], { allowPublicRepository: true });
+  await assert.rejects(store.read(), GitHubStoreError);
+  assert.throws(() => setup([], { allowPublicRepository: 'yes' as unknown as boolean }), GitHubStoreError);
 });

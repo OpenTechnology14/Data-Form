@@ -7,6 +7,8 @@ export interface GitHubDocumentStoreOptions<T> {
   path: string;
   branch: string;
   expectedLogin: string;
+  /** Private workspace repositories are required unless trusted host configuration explicitly opts in. */
+  allowPublicRepository?: boolean;
   /** Trusted host credential resolver. Never accept a token through an MCP argument. */
   token: () => Promise<string>;
   validate: (input: unknown) => T;
@@ -44,6 +46,7 @@ export class GitHubDocumentStore<T> implements DocumentStore<T> {
       || !segment(options.repo) || options.path.length > 500 || options.branch.length > 200
       || !options.path.split('/').every(segment) || !options.branch.split('/').every(segment)
       || options.branch.includes('..') || options.branch.endsWith('.lock')
+      || (options.allowPublicRepository !== undefined && typeof options.allowPublicRepository !== 'boolean')
       || typeof options.token !== 'function' || typeof options.validate !== 'function') throw new GitHubStoreError();
     let base: URL;
     try { base = new URL(options.apiBase ?? 'https://api.github.com'); } catch { throw new GitHubStoreError(); }
@@ -117,7 +120,9 @@ export class GitHubDocumentStore<T> implements DocumentStore<T> {
     if (!isObject(user) || typeof user.login !== 'string'
       || user.login.toLowerCase() !== this.#options.expectedLogin.toLowerCase()) throw new GitHubStoreError();
     const repo = await this.#request(this.#repoPath, token);
-    if (!isObject(repo) || !isObject(repo.permissions) || repo.permissions.pull !== true
+    if (!isObject(repo) || typeof repo.private !== 'boolean'
+      || (repo.private !== true && this.#options.allowPublicRepository !== true)
+      || !isObject(repo.permissions) || repo.permissions.pull !== true
       || (write && repo.permissions.push !== true)) throw new GitHubStoreError();
   }
 
