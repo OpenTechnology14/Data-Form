@@ -47,8 +47,15 @@ rollback for an inactive/dead prior owner; it never reruns the update automatica
 - Fixed Compose `pull` then `up --no-build --no-deps --pull never --wait`.
 - No shell, Docker exec, SSH, installer, arbitrary process or inherited Docker
   endpoint/proxy/context environment. Only the selected service is replaced.
-- Compose file content drift, symlinks, group/world-writable files and external
-  `include`/`extends`/`env_file` references fail closed. Config changes require a
+- Managed Compose files accept only canonical JSON content (a supported Compose/YAML
+  subset), serialized with `JSON.stringify(document)` or two-space indentation,
+  optionally followed by one newline. Ordinary YAML, quoted/flow YAML, duplicate
+  JSON keys, invalid UTF-8, unknown root fields and prototype/merge keys are rejected
+  before any Docker call. `services` must contain object services with image strings;
+  optional `version` is a numeric dotted string. Recursive `include`, `extends`,
+  `env_file`, `configs`, `secrets`, build/develop/provider/model references are denied.
+  This deliberately excludes indirect configuration files from the pinned boundary.
+- Compose file content drift, symlinks and group/world-writable files fail closed. Config changes require a
   new reviewed host configuration and plan. Operator-controlled mounts/secrets
   still need their own reviewed boundary; this is not a malicious same-user
   filesystem sandbox.

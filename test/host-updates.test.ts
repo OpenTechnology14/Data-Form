@@ -163,7 +163,7 @@ test('an already-cancelled operation never reaches backup or apply', async () =>
 }));
 test('Docker driver uses exact exec args, pinned image and isolated environment without shell', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'compose-driver-'))); const compose = join(root, 'compose.yml');
-  await writeFile(compose, 'services:\n  app:\n    image: ${DATA_FORM_IMAGE}\n', { mode: 0o600 });
+  await writeFile(compose, JSON.stringify({ services: { app: { image: '${DATA_FORM_IMAGE}' } } }, null, 2) + '\n', { mode: 0o600 });
   const calls: Array<{ file: string; args: readonly string[]; env: NodeJS.ProcessEnv }> = [];
   const runner: CommandRunner = async (file, args, options) => {
     calls.push({ file, args, env: options.env });
@@ -193,7 +193,7 @@ test('Docker driver uses exact exec args, pinned image and isolated environment 
 test('Docker isolation baseline blocks dangerous namespaces, hooks, overrides and daemon/root mounts', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'compose-isolation-')));
   const compose = join(root, 'compose.yml');
-  await writeFile(compose, 'services:\n  app:\n    image: ${DATA_FORM_IMAGE}\n', { mode: 0o600 });
+  await writeFile(compose, JSON.stringify({ services: { app: { image: '${DATA_FORM_IMAGE}' } } }, null, 2) + '\n', { mode: 0o600 });
   let service: Record<string, unknown> = {};
   let volumes: Record<string, unknown> = {};
   let mutations = 0;
@@ -247,7 +247,7 @@ test('Docker isolation baseline blocks dangerous namespaces, hooks, overrides an
 test('Docker isolation permits approved data/certificate files, managed volumes and privilege drops', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'compose-safe-mount-')));
   const compose = join(root, 'compose.yml'); const cert = join(root, 'certificate.pem');
-  await writeFile(compose, 'services:\n  app:\n    image: ${DATA_FORM_IMAGE}\n', { mode: 0o600 });
+  await writeFile(compose, JSON.stringify({ services: { app: { image: '${DATA_FORM_IMAGE}' } } }, null, 2) + '\n', { mode: 0o600 });
   await writeFile(cert, 'synthetic certificate fixture', { mode: 0o600 });
   let mounts: unknown[] = [
     { type: 'bind', source: root, target: '/data', bind: { propagation: 'rprivate' } },
@@ -274,6 +274,49 @@ test('Docker isolation permits approved data/certificate files, managed volumes 
     assert.equal(commands, 2);
     for (const forbidden of ['/', '/etc', '/var/run', '/var/lib/docker']) {
       assert.throws(() => new DockerComposeDriver({ ...common, hosts: [{ ...configuration, allowedBindRoots: [forbidden] }] }), /Invalid/);
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('managed Compose rejects quoted/flow YAML, indirect files and parser ambiguities before every Docker call', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'compose-syntax-')));
+  const compose = join(root, 'compose.yaml');
+  let driverCalls = 0;
+  const runner: CommandRunner = async () => { driverCalls++; throw new Error('must never reach Docker'); };
+  const valid = { services: { app: { image: '${DATA_FORM_IMAGE}' } } };
+  const malformed: Array<string | Uint8Array> = [
+    '"include": ["other.yaml"]\nservices:\n  app:\n    image: ${DATA_FORM_IMAGE}\n',
+    "'include': other.yaml\nservices: { app: { image: test } }\n",
+    '{include: other.yaml, services: {app: {image: test}}}',
+    'services:\n  app:\n    image: test\n    "env_file": other.env\n',
+    'services: {app: {image: test, env_file: other.env}}',
+    "services:\n  app:\n    image: test\n    'extends': other.yaml\n",
+    'services: {app: {image: test, extends: {file: other.yaml}}}',
+    JSON.stringify({ ...valid, include: ['other.yaml'] }),
+    JSON.stringify({ services: { app: { image: 'test', env_file: 'other.env' } } }),
+    JSON.stringify({ services: { app: { image: 'test', extends: { file: 'other.yaml' } } } }),
+    JSON.stringify({ services: { app: { image: 'test', configs: ['private'] } }, configs: { private: { file: '/private' } } }),
+    JSON.stringify({ services: { app: { image: 'test', secrets: ['private'] } }, secrets: { private: { file: '/private' } } }),
+    JSON.stringify({ services: { app: { image: 'test', environment: { nested: { env_file: 'other.env' } } } } }),
+    '{"services":{"app":{"image":"test","env_\\u0066ile":"other.env"}}}',
+    '{"services":{"app":{"image":"test","__proto__":{"env_file":"other.env"}}}}',
+    '{"services":{"app":{"image":"test","constructor":{"prototype":{}}}}}',
+    '{"services":{"app":{"image":"test","<<":{"env_file":"other.env"}}}}',
+    '{"services":{"app":{"image":"test","env_file":"other.env"}},"services":{"app":{"image":"test"}}}',
+    JSON.stringify({ services: [] }), JSON.stringify({ services: { app: [] } }),
+    JSON.stringify({ services: { app: {} } }), JSON.stringify({ ...valid, version: 3.8 }),
+    JSON.stringify({ ...valid, name: 'other-project' }), JSON.stringify({ ...valid, unexpected: {} }),
+    Uint8Array.from([123, 34, 255, 34, 58, 48, 125]),
+  ];
+  try {
+    for (const content of malformed) {
+      await writeFile(compose, content, { mode: 0o600 });
+      const driver = new DockerComposeDriver({ dockerBinary: '/usr/bin/docker', hosts: [{ hostId: 'host1', composeFile: compose,
+        composeSha256: createHash('sha256').update(content).digest('hex'), projectName: 'owned', service: 'app', allowedImages: [before, after] }],
+        backups: { async create() { return 'backup1'; }, async verify() { return true; }, async rollbackCompatible() { return true; } }, applicationHealth: async () => true, runner });
+      await assert.rejects(driver.status('host1', AbortSignal.timeout(1000)), /Unsupported/);
+      await assert.rejects(driver.apply('host1', after, AbortSignal.timeout(1000)), /Unsupported/);
+      assert.equal(driverCalls, 0);
     }
   } finally { await rm(root, { recursive: true, force: true }); }
 });

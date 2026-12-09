@@ -61,8 +61,8 @@ export class DockerComposeDriver implements HostDriver {
     const stat = await lstat(file);
     if (!stat.isFile() || (stat.mode & 0o022) !== 0 || stat.size > 1_000_000) throw new Error('Untrusted Compose configuration');
     const content = await readFile(file);
-    if (createHash('sha256').update(content).digest('hex') !== target.composeSha256
-      || /^\s*(include|extends|env_file)\s*:/m.test(content.toString('utf8'))) throw new Error('Compose configuration drift');
+    if (createHash('sha256').update(content).digest('hex') !== target.composeSha256) throw new Error('Compose configuration drift');
+    validateManagedCompose(content, target);
     return dirname(file);
   }
   private async run(target: ComposeHost, args: readonly string[], signal: AbortSignal, image?: string): Promise<string> {
@@ -172,6 +172,45 @@ export class DockerComposeDriver implements HostDriver {
     // old database snapshot and discard submissions written after the backup.
     await this.apply(hostId, image, signal);
   }
+}
+/** Intentionally restricted JSON-as-Compose subset; do not replace with YAML regexes.
+ * Canonical serialization also rejects duplicate keys and parser interpretation ambiguity.
+ */
+function validateManagedCompose(content: Uint8Array, target: ComposeHost): void {
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(content);
+    const document: unknown = JSON.parse(text);
+    if (!object(document) || !Object.hasOwn(document, 'services') || !object(document.services)
+      || !Object.hasOwn(document.services, target.service)) throw new Error('Invalid schema');
+    const compact = JSON.stringify(document);
+    const pretty = JSON.stringify(document, null, 2);
+    if (![compact, compact + '\n', pretty, pretty + '\n'].includes(text)) throw new Error('Noncanonical JSON');
+    const rootKeys = new Set(['services', 'name', 'version', 'networks', 'volumes']);
+    if (Object.keys(document).some(key => !rootKeys.has(key))
+      || document.name !== undefined && document.name !== target.projectName
+      || document.version !== undefined && (typeof document.version !== 'string' || !/^[0-9]+(?:\.[0-9]+){0,2}$/.test(document.version))
+      || document.networks !== undefined && !object(document.networks)
+      || document.volumes !== undefined && !object(document.volumes)) throw new Error('Invalid schema');
+    const services = Object.entries(document.services);
+    if (!services.length || services.length > 64 || services.some(([name, service]) => !safeId(name) || !object(service)
+      || typeof service.image !== 'string' || !service.image)) throw new Error('Invalid service schema');
+    const forbidden = new Set(['include', 'extends', 'env_file', 'configs', 'secrets', 'build', 'develop', 'provider', 'models', '__proto__', 'constructor', 'prototype', '<<']);
+    const pending: Array<{ value: unknown; depth: number }> = [{ value: document, depth: 0 }];
+    let count = 0;
+    while (pending.length) {
+      const entry = pending.pop();
+      if (!entry || ++count > 10000 || entry.depth > 32) throw new Error('Document limits exceeded');
+      if (Array.isArray(entry.value)) {
+        for (const child of entry.value) pending.push({ value: child, depth: entry.depth + 1 });
+      } else if (object(entry.value)) {
+        if (Object.getPrototypeOf(entry.value) !== Object.prototype) throw new Error('Unexpected prototype');
+        for (const [key, value] of Object.entries(entry.value)) {
+          if (forbidden.has(key.toLowerCase())) throw new Error('Indirect configuration rejected');
+          pending.push({ value, depth: entry.depth + 1 });
+        }
+      } else if (typeof entry.value === 'string' && entry.value.length > 65536) throw new Error('String limit exceeded');
+    }
+  } catch { throw new Error('Unsupported managed Compose document'); }
 }
 function empty(value: unknown): boolean { return value === undefined || value === null || Array.isArray(value) && value.length === 0; }
 function privateNamespace(value: unknown): boolean { return value === undefined || value === null || value === 'private'; }
