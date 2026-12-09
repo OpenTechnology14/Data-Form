@@ -53,7 +53,7 @@ rollback for an inactive/dead prior owner; it never reruns the update automatica
   JSON keys, invalid UTF-8, unknown root fields and prototype/merge keys are rejected
   before any Docker call. `services` must contain object services with image strings;
   optional `version` is a numeric dotted string. Recursive `include`, `extends`,
-  `env_file`, `configs`, `secrets`, build/develop/provider/model references are denied.
+  `env_file`, `label_file`, `configs`, `secrets`, build/develop/provider/model references are denied.
   This deliberately excludes indirect configuration files from the pinned boundary.
 - Compose file content drift, symlinks and group/world-writable files fail closed. Config changes require a
   new reviewed host configuration and plan. Operator-controlled mounts/secrets

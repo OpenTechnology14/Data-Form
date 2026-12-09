@@ -194,7 +194,7 @@ function validateManagedCompose(content: Uint8Array, target: ComposeHost): void 
     const services = Object.entries(document.services);
     if (!services.length || services.length > 64 || services.some(([name, service]) => !safeId(name) || !object(service)
       || typeof service.image !== 'string' || !service.image)) throw new Error('Invalid service schema');
-    const forbidden = new Set(['include', 'extends', 'env_file', 'configs', 'secrets', 'build', 'develop', 'provider', 'models', '__proto__', 'constructor', 'prototype', '<<']);
+    const forbidden = new Set(['include', 'extends', 'env_file', 'label_file', 'configs', 'secrets', 'build', 'develop', 'provider', 'models', '__proto__', 'constructor', 'prototype', '<<']);
     const pending: Array<{ value: unknown; depth: number }> = [{ value: document, depth: 0 }];
     let count = 0;
     while (pending.length) {
