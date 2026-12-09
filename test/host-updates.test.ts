@@ -295,6 +295,8 @@ test('managed Compose rejects quoted/flow YAML, indirect files and parser ambigu
     'services:\n  app:\n    image: test\n    \"label_file\": private.labels\n',
     JSON.stringify({ services: { app: { image: 'test', label_file: ['private.labels'] } } }),
     JSON.stringify({ services: { app: { image: 'test', LABEL_FILE: 'private.labels' } } }),
+    JSON.stringify({ services: { app: { image: 'test', credential_spec: { file: 'private-credential.json' } } } }),
+    JSON.stringify({ services: { app: { image: 'test', CREDENTIAL_SPEC: { file: 'private-credential.json' } } } }),
     JSON.stringify({ ...valid, include: ['other.yaml'] }),
     JSON.stringify({ services: { app: { image: 'test', env_file: 'other.env' } } }),
     JSON.stringify({ services: { app: { image: 'test', extends: { file: 'other.yaml' } } } }),
