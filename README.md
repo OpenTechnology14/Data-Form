@@ -47,3 +47,7 @@ security, native host updates or user/marketing reviews.
 
 [Coverage](docs/COVERAGE.md) · [Implementation contract](docs/IMPLEMENTATION.md) ·
 [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+
+## Agent workflows
+
+Ideas, bugs, decisions and proposals for this repository can follow the open-source [Agent Workflows](https://github.com/OpenTechnology14/AgentWorkflows) library: instruction packages for an agent skill, a Codex plugin and plain chat tools. The library has no server today; an MCP server for it is planned but not built, and nothing here calls it. The existing hand-off into Agent Reporting is the inert `draft_auth_proposal` outbox described in [runtime setup](docs/RUNTIME.md).
